@@ -1,44 +1,40 @@
-// Publica el post del día SOLO si el dueño tocó «✅ Publicar» en Telegram (botón de pedir-aprobacion.cjs).
+// Publica el último post avisado al dueño, SALVO que haya tocado «❌ No publicar» en Telegram (botón de pedir-aprobacion.cjs).
 // Redes activas: las que tengan sus secretos configurados. Canal de Telegram, Instagram y página de Facebook.
-// Uso: node publicar.cjs [--fecha=AAAA-MM-DD]
+// Si Telegram no responde, no publica: no se puede saber si el dueño lo saltó.
+// Uso: node publicar.cjs
 const fs = require('fs');
 const path = require('path');
 const { enviarAlbum, enviarTexto, leerRespuestas, responderBoton } = require('./telegram.cjs');
 const { metaConfigurado, publicarEnMeta } = require('./meta.cjs');
+const { fechasSaltadas, elegirPost } = require('./decidir.cjs');
 
-const arg = process.argv.find((a) => a.startsWith('--fecha='));
-const fecha = arg ? arg.split('=')[1] : new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
-const carpeta = path.join(__dirname, 'salida', fecha);
-const archivo = path.join(carpeta, 'post.json');
+const SALIDA = path.join(__dirname, 'salida');
 const admin = String(process.env.TELEGRAM_ADMIN_CHAT_ID || '');
+const archivoDe = (fecha) => path.join(SALIDA, fecha, 'post.json');
+const guardar = (post) => fs.writeFileSync(archivoDe(post.fecha), JSON.stringify(post, null, 1));
 
 (async () => {
   if (!admin) throw new Error('Falta TELEGRAM_ADMIN_CHAT_ID');
-  if (!fs.existsSync(archivo)) return console.log('No hay post para', fecha);
-  const post = JSON.parse(fs.readFileSync(archivo, 'utf8'));
-  if (post.estado !== 'pendiente') return console.log(`El post del ${fecha} ya está «${post.estado}»`);
+  const posts = fs.readdirSync(SALIDA).filter((f) => fs.existsSync(archivoDe(f)))
+    .map((f) => JSON.parse(fs.readFileSync(archivoDe(f), 'utf8')));
 
-  // Busca la respuesta del dueño (solo cuenta la de SU cuenta; la de cualquier otra persona se ignora)
   const respuestas = await leerRespuestas();
-  let decision = null, ultimo = 0;
+  const saltadas = fechasSaltadas(respuestas, admin);
+  for (const post of posts.filter((p) => p.estado === 'pendiente' && saltadas.has(p.fecha))) {
+    post.estado = 'saltado';
+    guardar(post);
+    await enviarTexto(admin, `❌ Listo, el post del ${post.fecha} no se publicará.`);
+  }
   for (const u of respuestas) {
-    ultimo = Math.max(ultimo, u.update_id);
-    const cb = u.callback_query;
-    if (!cb || String(cb.from?.id) !== admin) continue;
-    if (cb.data === `aprobar:${fecha}`) decision = 'aprobado';
-    if (cb.data === `saltar:${fecha}`) decision = 'saltado';
-    await responderBoton(cb.id, 'Recibido 👍');
+    if (u.callback_query && String(u.callback_query.from?.id) === admin) await responderBoton(u.callback_query.id, 'Recibido 👍');
   }
-  if (ultimo) await leerRespuestas(ultimo + 1); // marca las respuestas como leídas
+  // Marca las respuestas como leídas
+  if (respuestas.length) await leerRespuestas(Math.max(...respuestas.map((u) => u.update_id)) + 1);
 
-  if (decision !== 'aprobado') {
-    post.estado = decision === 'saltado' ? 'saltado' : 'sin_respuesta';
-    fs.writeFileSync(archivo, JSON.stringify(post, null, 1));
-    await enviarTexto(admin, decision === 'saltado'
-      ? `❌ Listo, el post del ${fecha} no se publicó.`
-      : `⏸️ No se publicó el post del ${fecha} porque no lo aprobaste. Mañana llega otro.`);
-    return console.log('No publicado:', post.estado);
-  }
+  const post = elegirPost(posts);
+  if (!post) return console.log('No hay ningún post por publicar');
+  const { fecha } = post;
+  const carpeta = path.join(SALIDA, fecha);
 
   const hechos = [], fallos = [];
   // 1) Canal de Telegram
@@ -55,7 +51,7 @@ const admin = String(process.env.TELEGRAM_ADMIN_CHAT_ID || '');
 
   post.estado = hechos.length ? 'publicado' : 'error';
   post.publicadoEn = hechos;
-  fs.writeFileSync(archivo, JSON.stringify(post, null, 1));
+  guardar(post);
   await enviarTexto(admin, [
     hechos.length ? `✅ Publicado en: ${hechos.join(', ')}` : '⚠️ No se pudo publicar en ninguna red.',
     ...fallos.map((f) => `❗ ${f}`),

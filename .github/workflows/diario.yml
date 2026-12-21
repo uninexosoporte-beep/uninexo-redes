@@ -1,7 +1,7 @@
 # Publicación diaria de UniNexo Perú.
-#  08:00 (Perú) → genera el post del día y lo manda al Telegram del dueño con ✅ Publicar / ❌ Saltar
-#  19:00 (Perú) → si lo aprobó, lo publica en las redes conectadas
-# Perú = UTC−5. GitHub puede correr la tarea unos minutos tarde.
+#  08:00 (Perú) → genera el post del día y lo manda al Telegram del dueño con «❌ No publicar»
+#  19:00 (Perú) → lo publica en las redes conectadas, salvo que haya tocado ❌
+# Perú = UTC−5. GitHub puede correr la tarea varias horas tarde.
 name: Post diario
 
 on:
@@ -39,18 +39,19 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Generar el post de hoy
         run: node generar.cjs --guardar
-      - name: Guardar en el repositorio
+      - name: Avisar al dueño por Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: node pedir-aprobacion.cjs
+      - name: Guardar en el repositorio (también si falló el aviso)
+        if: always()
         run: |
           git config user.name "uninexo-bot"
           git config user.email "uninexo-bot@users.noreply.github.com"
           git add salida historial.json
           git commit -m "Post del $(TZ=America/Lima date +%F)" || echo "Sin cambios"
           git push
-      - name: Pedir aprobación por Telegram
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
-        run: node pedir-aprobacion.cjs
 
   publicar:
     if: github.event.schedule == '0 0 * * *' || github.event.inputs.paso == 'publicar'
@@ -61,7 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Publicar si fue aprobado
+      - name: Publicar salvo que el dueño lo haya saltado
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}

@@ -1,10 +1,10 @@
 # UniNexo Perú · publicaciones diarias
 
-Genera cada día un carrusel con **datos reales** de [uninexo.link](https://uninexo.link) y lo publica en las redes de UniNexo Perú **solo si el dueño lo aprueba** desde Telegram.
+Genera cada día un carrusel con **datos reales** de [uninexo.link](https://uninexo.link) y lo publica en las redes de UniNexo Perú **salvo que el dueño lo descarte** desde Telegram.
 
 ## Cómo funciona
-1. **08:00 (Perú):** `generar.cjs` arma el post del día (3 imágenes + textos) y `pedir-aprobacion.cjs` lo manda al Telegram del dueño con **✅ Publicar / ❌ Saltar**.
-2. **19:00 (Perú):** `publicar.cjs` revisa la respuesta. Si fue «Publicar», lo publica; si no, no publica nada.
+1. **08:00 (Perú):** `generar.cjs` arma el post del día (3 imágenes + textos) y `pedir-aprobacion.cjs` lo manda al Telegram del dueño con el botón **❌ No publicar**.
+2. **19:00 (Perú):** `publicar.cjs` publica el post, salvo que el dueño haya tocado ❌. Si el aviso no llegó a enviarse, no publica nada. GitHub puede atrasar esta hora.
 
 | Día | Tipo de post |
 |---|---|
